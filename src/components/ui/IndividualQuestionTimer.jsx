@@ -86,6 +86,14 @@ export default function IndividualQuestionTimer({
   const [timeLeft, setTimeLeft] = useState(getStart);
   const timeLeftRef = useRef(timeLeft);
   const expiredRef = useRef(false);
+  // Callers usually pass a new onExpired on every render (each keystroke in a writing task).
+  // Reading it through a ref keeps the interval running instead of restarting it, which
+  // used to freeze the countdown while the candidate typed.
+  const onExpiredRef = useRef(onExpired);
+
+  useEffect(() => {
+    onExpiredRef.current = onExpired;
+  });
 
   useEffect(() => {
     timeLeftRef.current = timeLeft;
@@ -101,7 +109,7 @@ export default function IndividualQuestionTimer({
           if (resolvedKey) localStorage.setItem(resolvedKey, "0");
           if (!expiredRef.current) {
             expiredRef.current = true;
-            onExpired?.();
+            onExpiredRef.current?.();
           }
           return 0;
         }
@@ -115,7 +123,7 @@ export default function IndividualQuestionTimer({
       clearInterval(intervalId);
       // Avoid stale timers if user navigates away; the caller can decide whether to keep it.
     };
-  }, [onExpired, resolvedKey]);
+  }, [resolvedKey]);
 
   const formatted = useMemo(() => formatTime(timeLeft), [timeLeft]);
 

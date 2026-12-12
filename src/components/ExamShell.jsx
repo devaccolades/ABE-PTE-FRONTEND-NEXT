@@ -243,14 +243,15 @@ export default function ExamShell({ mocktestList }) {
   }, [userName, setUserName]);
 
   /**
-   * @description Fetches the next question when a section timer expires and backend requires a "timer-exceeded" jump.
-   * This function polls until the backend provides a `next` URL.
+   * @description Tells the backend a section timer ran out. The backend closes the rest of that
+   * section and replies with the next question to show.
    *
-   * @returns {Promise<string|null>} Next question URL or null if the request fails.
+   * Sent exactly once per expiry: repeating the timer-exceeded header would close another section.
+   *
+   * @returns {Promise<string|null>} URL of the next question, or null when nothing is left
+   * (every section submitted) or the request failed.
    */
-  const sectionJump = async (attempts = 0) => {
-    if (attempts > 5) return null;
-
+  const sectionJump = async () => {
     const response = await fetch(
       `${baseUrl}question/?session_id=${sessionId}`,
       {
@@ -259,27 +260,35 @@ export default function ExamShell({ mocktestList }) {
       },
     );
 
-    console.log("response is", response);
-
     if (!response.ok) return null;
 
-    const data = await response.json();
-    console.log("data is", data);
-    console.log("response.url", response.url);
+    const data = await response.json().catch(() => ({}));
 
-    // Backend may need time to calculate the next question after a forced section jump.
-    // We poll briefly to avoid advancing to a null/undefined URL.
-    if (data.is_completed) {
+    // A reply without a question means every section is submitted. (`is_completed` only turns
+    // true once scoring finishes, so it cannot be used to detect the end of the exam.)
+    if (!Array.isArray(data.results) || data.results.length === 0) {
       return null;
     }
 
-    if (!data.next) {
-      await new Promise((r) => setTimeout(r, 500));
-      return sectionJump(attempts + 1);
-    }
-
-    setNextQuestion(data.next);
+    // `next` is null when the question shown is the last one in the paper; that is fine.
+    setNextQuestion(data.next ?? null);
     return response.url;
+  };
+
+  /**
+   * @description Handles a section timer that ran out after the current answer was saved:
+   * jumps past the rest of that section, or completes the exam when nothing is left.
+   * @returns {Promise<void>}
+   */
+  const advanceAfterSectionTimer = async () => {
+    const jumpedNextUrl = await sectionJump();
+    if (jumpedNextUrl) {
+      await loadQuestion(jumpedNextUrl);
+    } else {
+      await completeSession();
+    }
+    // Clear the flag only after it has been acted on, so it never carries over to another question.
+    useExamStore.getState().setIsTimeExpired(false);
   };
 
   useEffect(() => {
@@ -456,11 +465,24 @@ export default function ExamShell({ mocktestList }) {
     setRehydrated(true);
   }, [sessionId, setSessionId, setRemainingTime]);
 
+  // loadQuestion changes identity whenever the section changes. Reading it through a ref lets
+  // the restore below run once per session instead of on every section change, where it used
+  // to reload the question the candidate had just started and wipe what they had typed.
+  const loadQuestionRef = useRef(loadQuestion);
+  useEffect(() => {
+    loadQuestionRef.current = loadQuestion;
+  });
+  const restoredSessionRef = useRef(null);
+
   useEffect(() => {
     // Only attempt to load questions after store state has been rehydrated and we have a session id available.
     if (!rehydrated || !sessionId || examCompleted) return;
+    // Restore (first load or refresh) happens once per session; later questions load through Next.
+    if (restoredSessionRef.current === sessionId) return;
+    restoredSessionRef.current = sessionId;
 
     let cancelled = false;
+    let committed = false;
 
     const restoreSession = async () => {
       try {
@@ -481,8 +503,9 @@ export default function ExamShell({ mocktestList }) {
       }
 
       if (cancelled) return;
+      committed = true;
       const resumeUrl = localStorage.getItem("current_question");
-      await loadQuestion(
+      await loadQuestionRef.current(
         resumeUrl || `${baseUrl}get-question/?session_id=${sessionId}`,
       );
     };
@@ -491,12 +514,14 @@ export default function ExamShell({ mocktestList }) {
 
     return () => {
       cancelled = true;
+      // A run cancelled before it loaded anything (React's development double-mount, or the
+      // session id changing) must let the next run restore again.
+      if (!committed) restoredSessionRef.current = null;
     };
   }, [
     rehydrated,
     sessionId,
     baseUrl,
-    loadQuestion,
     examCompleted,
     persistCompletedExam,
   ]);
@@ -633,37 +658,30 @@ export default function ExamShell({ mocktestList }) {
       setStopSignal(false);
       resetAnswer();
 
+      // Read the timer flag from the store now, not from this render: the section timer can run
+      // out while this answer is saving, and that expiry must be handled here.
+      const timerExpired = useExamStore.getState().isTimeExpired;
+
       // A timed-out section skips its unrecorded question as expected; anything else is a capture failure.
-      if (submission.skipped && !isTimeExpired) {
+      if (submission.skipped && !timerExpired) {
         toast.error(
           "Your last answer couldn't be recorded, so it was skipped. Please check your microphone.",
           { duration: 8000 },
         );
       }
 
-      if (isTimeExpired) {
-        // console.log("Section timer expired");
-        // Timer expiry path: backend may require a special jump to the correct next question for the next section.
-        const jumpedNextUrl = await sectionJump();
-        console.log(
-          "Jumped to next question URL after timer expiry:",
-          jumpedNextUrl,
-        );
-
-        if (jumpedNextUrl) {
-          await loadQuestion(jumpedNextUrl);
-        } else {
-          await completeSession();
-        }
-
-        // Reset the expiry flag after handling so we don't repeatedly auto-advance on subsequent renders.
-        useExamStore.getState().setIsTimeExpired(false);
-
+      if (timerExpired) {
+        await advanceAfterSectionTimer();
         return;
       }
 
       if (nextQuestionUrl) {
         await loadQuestion(nextQuestionUrl);
+        // The timer ran out while the next question was loading. Handle it now, before the
+        // candidate answers anything else; otherwise it would fire on that later answer.
+        if (useExamStore.getState().isTimeExpired) {
+          await advanceAfterSectionTimer();
+        }
       } else {
         if (submission.session?.completed_at) {
           persistCompletedExam(submission.session.completed_at);
@@ -838,7 +856,7 @@ function renderQuestionComponent(q, onNext, remainingTime) {
         <WriteEssay
           key={id}
           promptText={q.text}
-          durationSeconds={remainingTime}
+          answeringSeconds={q.answering_time}
           subsection={sub}
           name={q.name}
           onNext={onNext}
