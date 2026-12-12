@@ -1,22 +1,28 @@
 "use client";
-import { useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useState, useMemo } from "react";
 import { Textarea } from "@/components/ui/textarea";
 import { useExamStore } from "@/store";
 
 // Hooks & UI Components
-import { useSectionTimer } from "../hooks/useSectionTimer";
-import SectionTimerDisplay from "../ui/SectionTimerDisplay";
 import IndividualQuestionTimer from "../ui/IndividualQuestionTimer";
 
+const SUMMARY_SECONDS = 600;
+const DEFAULT_ESSAY_SECONDS = 1200;
+
+/**
+ * Writing tasks (Summarize Written Text and Write Essay) each run on their own timer.
+ * When it runs out, the task is submitted and the next task opens, like pressing Next.
+ * Writing has no section timer, so no section-skip request is sent from here.
+ */
 export default function WriteEssay({
   name = "",
-  promptText, questionId, subsection }) {
+  promptText, subsection, answeringSeconds }) {
   const setPhase = useExamStore((s) => s.setPhase);
   const phase = useExamStore((s) => s.phase);
   const setAnswerKey = useExamStore((s) => s.setAnswerKey);
-  const setSectionTimerPaused = useExamStore((s) => s.setSectionTimerPaused);
 
   const [localText, setLocalText] = useState("");
+  const [isTimeUp, setIsTimeUp] = useState(false);
 
   const wordLimit = useMemo(() => {
     if (subsection === "summarize_written_text") return 75;
@@ -24,18 +30,18 @@ export default function WriteEssay({
     return 500;
   }, [subsection]);
 
-  const { formattedTime, isExpired: isSectionExpired } = useSectionTimer();
+  const questionSeconds =
+    subsection === "write_essay"
+      ? Number.isFinite(answeringSeconds) && answeringSeconds > 0
+        ? answeringSeconds
+        : DEFAULT_ESSAY_SECONDS
+      : SUMMARY_SECONDS;
 
-  useEffect(() => {
-    if (subsection === "summarize_written_text") {
-      setSectionTimerPaused(true);
-    }
-    return () => {
-      if (subsection === "summarize_written_text") {
-        setSectionTimerPaused(false);
-      }
-    };
-  }, [subsection, setSectionTimerPaused]);
+  const handleTimeUp = useCallback(() => {
+    setIsTimeUp(true);
+    // The shell submits a finished question and opens the next one.
+    setPhase("finished");
+  }, [setPhase]);
 
   useEffect(() => {
     setPhase("prep");
@@ -60,12 +66,6 @@ export default function WriteEssay({
     }
   };
 
-  useEffect(() => {
-    if (isSectionExpired) {
-      setPhase("finished");
-    }
-  }, [isSectionExpired, setPhase]);
-
   return (
     <div className="space-y-4 md:space-y-6 max-w-full overflow-hidden">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b pb-3 md:pb-4 gap-3">
@@ -73,23 +73,10 @@ export default function WriteEssay({
             {name}
           </h2>
         <div className="flex flex-col items-end gap-1">
-          {subsection === "summarize_written_text" ? (
-            <IndividualQuestionTimer
-              initialSeconds={600}
-              onExpired={() => {
-                // When the individual timer expires, mark section as finished
-                // so the shell can handle advancing.
-                if (!isSectionExpired) {
-                  setPhase("finished");
-                }
-              }}
-            />
-          ) : (
-            <SectionTimerDisplay
-              formattedTime={formattedTime}
-              isExpired={isSectionExpired}
-            />
-          )}
+          <IndividualQuestionTimer
+            durationSeconds={questionSeconds}
+            onExpired={handleTimeUp}
+          />
         </div>
       </div>
 
@@ -106,15 +93,15 @@ export default function WriteEssay({
           autoCorrect="off"
           autoCapitalize="off"
           autoComplete="off"
-          disabled={isSectionExpired}
+          disabled={isTimeUp}
           rows={12}
           className="text-sm md:text-base leading-relaxed p-3 md:p-4 resize-none focus:ring-2 min-h-[300px] md:min-h-[400px] border-gray-300 transition-all focus:ring-sky-500"
         />
 
-        {isSectionExpired && (
+        {isTimeUp && (
           <div className="absolute inset-0 bg-gray-100/40 backdrop-blur-[1px] rounded-md flex items-center justify-center p-4">
             <div className="bg-white px-4 py-2 md:px-6 md:py-3 rounded-full shadow-xl border border-gray-200 font-bold text-gray-500 text-xs md:text-sm text-center">
-              Section Time Expired - Editing Disabled
+              Time Expired - Editing Disabled
             </div>
           </div>
         )}
@@ -129,7 +116,7 @@ export default function WriteEssay({
         </div>
 
         {/* Dynamic Instructional Text */}
-        {!isSectionExpired && phase === "prep" && (
+        {!isTimeUp && phase === "prep" && (
           <span className="text-gray-500 italic font-medium text-center">
             Start typing to enable the "Next" button...
           </span>
