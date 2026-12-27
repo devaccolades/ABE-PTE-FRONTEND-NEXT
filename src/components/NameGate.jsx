@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useExamStore } from "@/store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,10 @@ export default function NameGate({ mocktestList }) {
   );
   const [testsLoading, setTestsLoading] = useState(true);
   const [testsError, setTestsError] = useState("");
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState("");
+  // Blocks a second click before `starting` has re-rendered the button.
+  const startingRef = useRef(false);
 
   const setSessionId = useExamStore((s) => s.setSessionId);
   const setMockTestId = useExamStore((s) => s.setMockTestId);
@@ -60,8 +64,10 @@ export default function NameGate({ mocktestList }) {
 
   // 🔹 Start exam
   const handleContinue = async () => {
-    if (!canContinue) return;
-    localStorage.setItem("exam_user_name", name);
+    if (!canContinue || startingRef.current) return;
+    startingRef.current = true;
+    setStarting(true);
+    setStartError("");
     setUserName(name);
     setMockTestId(selectedTest);
 
@@ -80,10 +86,16 @@ export default function NameGate({ mocktestList }) {
       const data = await res.json();
 
       // ✅ Store session
+      localStorage.setItem("exam_user_name", name);
       setSessionId(data.session_id);
       localStorage.setItem("exam_session_id", data.session_id);
     } catch (err) {
       console.error("Start exam error:", err);
+      setStartError(
+        "The exam could not be started. Check your connection and try again.",
+      );
+      startingRef.current = false;
+      setStarting(false);
     }
   };
 
@@ -132,12 +144,18 @@ export default function NameGate({ mocktestList }) {
           </p>
         )}
 
+        {startError && (
+          <p role="alert" className="text-sm text-red-600">
+            {startError}
+          </p>
+        )}
+
         <Button
           className="w-full"
-          disabled={!canContinue}
+          disabled={!canContinue || starting}
           onClick={handleContinue}
         >
-          Start Exam
+          {starting ? "Starting..." : "Start Exam"}
         </Button>
       </CardContent>
     </Card>

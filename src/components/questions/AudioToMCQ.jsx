@@ -12,6 +12,7 @@ import {
 import { useExamStore } from "@/store";
 import { useSectionTimer } from "../hooks/useSectionTimer";
 import SectionTimerDisplay from "../ui/SectionTimerDisplay";
+import RetryNotice from "../ui/RetryNotice";
 
 export default function AudioToMCQ({
   name = "",
@@ -45,6 +46,11 @@ export default function AudioToMCQ({
   }, [status]);
 
   const handleAudioEnd = () => setStatus("FINISHED");
+
+  const reloadAudio = () => {
+    setStatus("LOADING");
+    audioRef.current?.load();
+  };
 
   const handleTimeUpdate = () => {
     const el = audioRef.current;
@@ -100,7 +106,8 @@ export default function AudioToMCQ({
 
     if (isSectionExpired) {
       setPhase("finished");
-    } else if (status === "FINISHED") {
+    } else if (status === "FINISHED" || status === "ERROR") {
+      // After an audio error Next must stay usable, but "finished" would auto-submit.
       setPhase("writing");
     } else {
       setPhase("prep");
@@ -174,6 +181,14 @@ export default function AudioToMCQ({
           </>
         )}
 
+        {status === "ERROR" && !isSectionExpired && (
+          <RetryNotice
+            message="The audio could not be loaded. Check your connection and reload it."
+            actionLabel="Reload audio"
+            onRetry={reloadAudio}
+          />
+        )}
+
         {status === "FINISHED" && (
           <div className="flex flex-col items-center space-y-2 text-green-600 animate-in fade-in zoom-in duration-300">
             <CheckCircle2 className="h-8 w-8 md:h-10 md:w-10" />
@@ -197,6 +212,7 @@ export default function AudioToMCQ({
               }
             }}
           onEnded={handleAudioEnd}
+          onError={() => setStatus("ERROR")}
           onPlay={pauseAllOptionAudios}
           className="hidden"
           preload="auto"
@@ -206,7 +222,7 @@ export default function AudioToMCQ({
       {/* OPTIONS */}
       <div className="grid gap-3">
         {/* HELP TEXT FOR USER EXPERIENCE */}
-        {status !== "FINISHED" && !isSectionExpired && (
+        {status !== "FINISHED" && status !== "ERROR" && !isSectionExpired && (
           <p className="text-[11px] text-center text-amber-600 font-bold uppercase tracking-wider animate-pulse">
             Next button will unlock after audio ends
           </p>

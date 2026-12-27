@@ -7,6 +7,19 @@ import { useExamStore } from "@/store";
 // Architecture role: Shared hook used by speaking question components to capture audio reliably across short recordings.
 
 /**
+ * @description File name for a recording. The backend stores the extension, and transcription
+ * relies on it to recognise the audio format.
+ * @param {Blob} blob - Recorded audio.
+ * @returns {string}
+ */
+export const recordingFileName = (blob) => {
+  const type = blob?.type || "";
+  if (type.includes("mp4")) return "answer.mp4";
+  if (type.includes("ogg")) return "answer.ogg";
+  return "answer.webm";
+};
+
+/**
  * @description React hook that manages a `MediaRecorder` lifecycle for microphone audio capture.
  * Stores the final audio as a `Blob` under the `answer_audio` key using the provided setter.
  *
@@ -62,9 +75,10 @@ export const useAudioRecorder = (setAnswerKey, maxDuration) => {
 
       streamRef.current = stream;
 
-      const recorder = new MediaRecorder(stream, {
-        mimeType: "audio/webm",
-      });
+      // Browsers that cannot record WebM (older Safari) use their own default format.
+      const recorder = MediaRecorder.isTypeSupported("audio/webm")
+        ? new MediaRecorder(stream, { mimeType: "audio/webm" })
+        : new MediaRecorder(stream);
 
       mediaRecorderRef.current = recorder;
       chunksRef.current = [];
@@ -80,7 +94,7 @@ export const useAudioRecorder = (setAnswerKey, maxDuration) => {
 
         if (chunksRef.current.length > 0) {
           audioBlob = new Blob(chunksRef.current, {
-            type: "audio/webm",
+            type: recorder.mimeType || "audio/webm",
           });
 
           setAnswerKey("answer_audio", audioBlob);

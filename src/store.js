@@ -78,6 +78,8 @@ export const useExamStore = create((set, get) => ({
   isStopSignalSent: false, // <-- NEW STATE VARIABLE
   // Section time expiry used to auto-submit/auto-advance when a section timer runs out.
   isTimeExpired: false,
+  // True from the start of a session until it is submitted; hides links that would leave the exam.
+  examInProgress: false,
   // Used to temporarily freeze section time decrementing (e.g., while waiting for transitions).
   isSectionTimerPaused: false,
 
@@ -213,6 +215,12 @@ export const useExamStore = create((set, get) => ({
    * @returns {void}
    */
   setIsTimeExpired: (time) => set({ isTimeExpired: time }),
+  /**
+   * @description Marks whether an exam session is in progress.
+   * @param {boolean} value
+   * @returns {void}
+   */
+  setExamInProgress: (value) => set({ examInProgress: value }),
   /**
    * @description Resets the high-level exam navigation state for a fresh run.
    * @returns {void}

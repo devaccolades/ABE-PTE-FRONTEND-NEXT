@@ -18,6 +18,7 @@ import {
 import { useExamStore } from "@/store";
 import { useSectionTimer } from "../hooks/useSectionTimer";
 import SectionTimerDisplay from "../ui/SectionTimerDisplay";
+import RetryNotice from "../ui/RetryNotice";
 
 export default function FillBlanksTyped({
   name = "",
@@ -87,6 +88,11 @@ export default function FillBlanksTyped({
 
   const handleAudioEnd = () => setStatus("ANSWER");
 
+  const reloadAudio = () => {
+    setStatus("LOADING");
+    audioRef.current?.load();
+  };
+
   // --- UPDATED PHASE LOGIC ---
   useEffect(() => {
     setAnswerKey("answer", values.join("|"));
@@ -96,7 +102,8 @@ export default function FillBlanksTyped({
       return;
     }
 
-    if (status === "ANSWER" || status === "FINISHED") {
+    if (status === "ANSWER" || status === "FINISHED" || status === "ERROR") {
+      // After an audio error Next must stay usable, but "finished" would auto-submit.
       setPhase("writing");
     } else {
       setPhase("prep"); // Next disabled, but input allowed during PLAYING
@@ -152,6 +159,14 @@ export default function FillBlanksTyped({
           </div>
         )}
 
+        {status === "ERROR" && !isSectionExpired && (
+          <RetryNotice
+            message="The audio could not be loaded. Check your connection and reload it."
+            actionLabel="Reload audio"
+            onRetry={reloadAudio}
+          />
+        )}
+
         {(status === "ANSWER" || status === "FINISHED") && (
           <div className="text-green-600 font-bold uppercase text-[9px] md:text-[10px] tracking-widest flex items-center gap-2 bg-green-50 px-4 md:px-6 py-2 rounded-full border border-green-100 animate-in zoom-in">
             <CheckCircle2 className="w-3 h-3 md:w-4 md:h-4" />
@@ -175,6 +190,7 @@ export default function FillBlanksTyped({
             }
           }}
           onEnded={handleAudioEnd}
+          onError={() => setStatus("ERROR")}
           className="hidden"
           preload="auto"
         />
