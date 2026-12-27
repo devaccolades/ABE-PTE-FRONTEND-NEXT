@@ -33,6 +33,7 @@ import FillBlanksTyped from "@/components/questions/FillBlanksTyped";
 import AudioHighlightBox from "@/components/questions/AudioHighlightBox";
 import NotificationMessage from "@/components/sections/NotificationMessage";
 import CategoryMessage from "@/components/sections/CategoryMessage";
+import { recordingFileName } from "@/components/hooks/useAudioRecorder";
 import toast, { Toaster } from "react-hot-toast";
 
 // Primary responsibility: Renders and submits a single mock-test question (practice mode).
@@ -220,7 +221,7 @@ const ExamComponent = () => {
 
     // Handle Audio: Only append if it's a valid Blob
     if (finalAnswer.answer_audio instanceof Blob) {
-      formData.append("answer_audio", finalAnswer.answer_audio, "answer.webm");
+      formData.append("answer_audio", finalAnswer.answer_audio, recordingFileName(finalAnswer.answer_audio));
     }
 
     // Handle Text Answers

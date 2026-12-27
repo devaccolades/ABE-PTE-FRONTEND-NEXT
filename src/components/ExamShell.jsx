@@ -29,6 +29,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import FillBlanksDragDrop from "./questions/FillBlanksDragDrop";
 import SummarizeTheText from "./questions/SummarizeTheText";
+import RetryNotice from "./ui/RetryNotice";
+import { recordingFileName } from "./hooks/useAudioRecorder";
+import { mocktestStore } from "@/app/mock-test/mocktestStore";
 import ExamCompleteScreen from "./ui/ExamCompleteScreen";
 import PTEReadinessCheck from "./questions/PTEReadinessCheck";
 import PreExam from "./questions/PreExam";
@@ -85,6 +88,16 @@ export default function ExamShell({ mocktestList }) {
   const [displayName, setDisplayName] = useState("");
   const [examCompleted, setExamCompleted] = useState(false);
   const [timeSpent, setTimeSpent] = useState("00:00:00");
+  // What to repeat when the next question or section could not be loaded.
+  const [pendingRetry, setPendingRetry] = useState(null);
+  const setExamInProgress = useExamStore((s) => s.setExamInProgress);
+
+  // Practice shares these flags with the exam. Left over from practice in the same tab, they
+  // would replace the section time and skip the first section.
+  useEffect(() => {
+    mocktestStore.getState().setIsMockTest(false);
+    useExamStore.getState().setIsTimeExpired(false);
+  }, []);
 
   const { startExam, setStartExam } = useExamStore();
 
@@ -246,42 +259,74 @@ export default function ExamShell({ mocktestList }) {
    * @description Tells the backend a section timer ran out. The backend closes the rest of that
    * section and replies with the next question to show.
    *
-   * Sent exactly once per expiry: repeating the timer-exceeded header would close another section.
+   * Repeating the timer-exceeded header after the section has closed would close the next one
+   * too. A reply can be lost, or the page refreshed, after the backend has acted, so this always
+   * asks where the candidate is first and reports only while they are still in the expired section.
    *
    * @returns {Promise<string|null>} URL of the next question, or null when nothing is left
-   * (every section submitted) or the request failed.
+   * (every section submitted).
+   * @throws {Error} When the backend cannot be reached after several attempts.
    */
   const sectionJump = async () => {
-    const response = await fetch(
-      `${baseUrl}question/?session_id=${sessionId}`,
-      {
-        method: "GET",
-        headers: { "timer-exceeded": "true" },
-      },
-    );
+    const url = `${baseUrl}question/?session_id=${sessionId}`;
+    const expiredSection = currentQuestion?.mocktest_section?.section_name;
+    let reportExpiry = false;
 
-    if (!response.ok) return null;
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      try {
+        const response = await fetch(
+          url,
+          reportExpiry ? { headers: { "timer-exceeded": "true" } } : undefined,
+        );
 
-    const data = await response.json().catch(() => ({}));
+        if (response.ok) {
+          const data = await response.json();
+          const upcoming = data.results?.[0];
 
-    // A reply without a question means every section is submitted. (`is_completed` only turns
-    // true once scoring finishes, so it cannot be used to detect the end of the exam.)
-    if (!Array.isArray(data.results) || data.results.length === 0) {
-      return null;
+          // A reply without a question means every section is submitted. (`is_completed` only turns
+          // true once scoring finishes, so it cannot be used to detect the end of the exam.)
+          if (!upcoming) return null;
+
+          if (
+            reportExpiry ||
+            upcoming.mocktest_section?.section_name !== expiredSection
+          ) {
+            // `next` is null when the question shown is the last one in the paper; that is fine.
+            setNextQuestion(data.next ?? null);
+            return response.url;
+          }
+
+          reportExpiry = true;
+          continue;
+        }
+      } catch (error) {
+        console.warn("Section change request failed:", error);
+      }
+
+      reportExpiry = false;
+      await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
     }
 
-    // `next` is null when the question shown is the last one in the paper; that is fine.
-    setNextQuestion(data.next ?? null);
-    return response.url;
+    throw new Error("Could not reach the exam server.");
   };
 
   /**
    * @description Handles a section timer that ran out after the current answer was saved:
    * jumps past the rest of that section, or completes the exam when nothing is left.
+   * If the server cannot be reached, the candidate is offered a retry instead.
    * @returns {Promise<void>}
    */
   const advanceAfterSectionTimer = async () => {
-    const jumpedNextUrl = await sectionJump();
+    let jumpedNextUrl;
+    try {
+      jumpedNextUrl = await sectionJump();
+    } catch (error) {
+      // Never treat an unreachable server as the end of the exam.
+      console.error("Section change failed:", error);
+      setPendingRetry({ type: "section" });
+      return;
+    }
+
     if (jumpedNextUrl) {
       await loadQuestion(jumpedNextUrl);
     } else {
@@ -355,6 +400,7 @@ export default function ExamShell({ mocktestList }) {
         // A confirmation left open from the previous question must not submit this one.
         setCallAreYouSure(false);
 
+        setPendingRetry(null);
         setCurrentQuestion(q);
         setQuestionSection(q.mocktest_section.section_name);
         setNextQuestion(data.next);
@@ -425,6 +471,7 @@ export default function ExamShell({ mocktestList }) {
         setPhase("prep");
       } catch (error) {
         console.error("Load Question Error:", error);
+        setPendingRetry({ type: "question", url: targetUrl });
       } finally {
         setLoading(false);
       }
@@ -529,7 +576,8 @@ export default function ExamShell({ mocktestList }) {
   // Persist remainingTime whenever it updates (separate from 10-min local timers)
   useEffect(() => {
     // Why this exists: section timers may run in components; persisting here centralizes refresh survival.
-    if (!Number.isFinite(remainingTime)) return;
+    // Before the saved value is restored, the store still holds 0 and would overwrite it.
+    if (!rehydrated || !Number.isFinite(remainingTime)) return;
     localStorage.setItem("exam_remaining_time", String(remainingTime));
     if (questionSection) {
       localStorage.setItem(
@@ -537,7 +585,12 @@ export default function ExamShell({ mocktestList }) {
         String(questionSection),
       );
     }
-  }, [remainingTime, questionSection]);
+  }, [remainingTime, questionSection, rehydrated]);
+
+  useEffect(() => {
+    setExamInProgress(Boolean(sessionId) && !examCompleted);
+    return () => setExamInProgress(false);
+  }, [sessionId, examCompleted, setExamInProgress]);
 
   // --- Submission Logic ---
   /**
@@ -606,7 +659,7 @@ export default function ExamShell({ mocktestList }) {
       formData.append("skipped", "true");
       formData.append("skip_reason", skipReason);
     } else if (finalAnswer.answer_audio instanceof Blob) {
-      formData.append("answer_audio", finalAnswer.answer_audio, "answer.webm");
+      formData.append("answer_audio", finalAnswer.answer_audio, recordingFileName(finalAnswer.answer_audio));
     }
 
     if (finalAnswer.answer !== undefined && finalAnswer.answer !== null) {
@@ -701,6 +754,33 @@ export default function ExamShell({ mocktestList }) {
     }
   };
 
+  /**
+   * @description Repeats the load or section change that failed. The answer is already saved.
+   * @returns {Promise<void>}
+   */
+  const retryPending = async () => {
+    if (!pendingRetry || isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setSubmitting(true);
+
+    try {
+      if (pendingRetry.type === "question") {
+        await loadQuestion(pendingRetry.url);
+        // The section timer keeps running while the candidate is waiting to retry.
+        if (useExamStore.getState().isTimeExpired) {
+          await advanceAfterSectionTimer();
+        }
+      } else {
+        await advanceAfterSectionTimer();
+      }
+    } catch (error) {
+      console.error("Retry failed:", error);
+    } finally {
+      isSubmittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
   useEffect(() => {
     handleModalNextRef.current = handleModalNext;
   });
@@ -727,10 +807,26 @@ export default function ExamShell({ mocktestList }) {
   if (loading && !currentQuestion) return <ExamLoadingSkeleton />;
   if (!startExam) return <PreExam />;
   if (examCompleted) return <ExamCompleteScreen userName={userName} timeSpent={timeSpent} />;
-  if (!currentQuestion) return <ExamLoadingSkeleton />;
+  const retryNotice = pendingRetry && (
+    <RetryNotice
+      message="The next question could not be loaded. Answers you have submitted are saved. Check your connection and try again."
+      actionLabel={submitting ? "Trying..." : "Try again"}
+      onRetry={retryPending}
+      disabled={submitting}
+    />
+  );
+
+  if (!currentQuestion) {
+    return retryNotice ? (
+      <div className="w-full max-w-2xl mx-auto">{retryNotice}</div>
+    ) : (
+      <ExamLoadingSkeleton />
+    );
+  }
 
   // Next stays disabled while an answer saves, so a confirmation cannot carry over to the next question.
-  const nextDisabled = phase === "prep" || submitting;
+  const nextDisabled =
+    phase === "prep" || submitting || Boolean(pendingRetry);
 
   return (
     <>
@@ -764,6 +860,8 @@ export default function ExamShell({ mocktestList }) {
               remainingTime,
             )}
           </div>
+
+          {retryNotice && <div className="mt-6">{retryNotice}</div>}
 
           {/* Footer: Full-width button on mobile for better thumb reach */}
           <div className="mt-6 pt-4 border-t flex justify-end">

@@ -5,6 +5,7 @@ import { Headphones, Volume2, CheckCircle2, AlertCircle } from "lucide-react";
 import { useExamStore } from "@/store";
 import { useSectionTimer } from "../hooks/useSectionTimer";
 import SectionTimerDisplay from "../ui/SectionTimerDisplay";
+import RetryNotice from "../ui/RetryNotice";
 
 export default function AudioHighlightBox({
   name = "",
@@ -63,6 +64,11 @@ export default function AudioHighlightBox({
     return () => clearTimeout(timer);
   }, [status, prepLeft, handleStartAudio]);
 
+  const reloadAudio = () => {
+    setStatus("LOADING");
+    audioRef.current?.load();
+  };
+
   // --- UPDATED NEXT BUTTON LOGIC ---
   useEffect(() => {
     const selections = Array.from(highlighted)
@@ -78,7 +84,8 @@ export default function AudioHighlightBox({
     // It no longer depends on whether a word is highlighted (highlighted.size)
     if (isSectionExpired) {
       setPhase("finished");
-    } else if (status === "FINISHED") {
+    } else if (status === "FINISHED" || status === "ERROR") {
+      // After an audio error Next must stay usable, but "finished" would auto-submit.
       setPhase("writing");
     } else {
       setPhase("prep");
@@ -131,6 +138,14 @@ export default function AudioHighlightBox({
           </div>
         )}
 
+        {status === "ERROR" && !isSectionExpired && (
+          <RetryNotice
+            message="The audio could not be loaded. Check your connection and reload it."
+            actionLabel="Reload audio"
+            onRetry={reloadAudio}
+          />
+        )}
+
         {(status === "FINISHED" || isSectionExpired) && (
           <div className="flex items-center gap-2 text-green-600 bg-green-50 px-4 md:px-6 py-2 rounded-full border border-green-100 animate-in fade-in zoom-in">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -160,6 +175,7 @@ export default function AudioHighlightBox({
             }
           }}
           onEnded={() => setStatus("FINISHED")}
+          onError={() => setStatus("ERROR")}
           className="hidden"
           preload="auto"
         />

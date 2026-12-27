@@ -38,6 +38,8 @@ export function useSectionTimer(onTimeExpired) {
     if (saved !== null && saved !== "0") return parseInt(saved, 10);
 
     if (isMockTest) return 1800;
+    // The page was refreshed as the section ran out: let it expire again, do not restart it.
+    if (saved === "0") return 1;
     return storeRemainingTime > 0 ? storeRemainingTime : 1800;
   };
 
