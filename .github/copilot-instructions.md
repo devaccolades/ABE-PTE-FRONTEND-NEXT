@@ -20,7 +20,7 @@ Data & UI patterns to follow
 
 Networking & submission behavior
 - Fetch patterns: server components may use `fetch()` (server-side). Client components use `fetch()` for question loading and submission (see `ExamShell.loadQuestion` and `handleModalNext`). Follow the same error handling pattern: check `res.ok`, throw when needed, and fall back to empty arrays or alerts for UX.
-- Submission: `ExamShell` builds a `FormData` and posts to `${baseUrl}user-response/`. If `answer_audio` is a `Blob`, it's appended with filename `answer.webm`. After a successful post the store must be cleared of `answer` and `answer_audio` before loading the next question.
+- Submission: `ExamShell` builds a `FormData` and posts to `${baseUrl}user-response/`. If `answer_audio` is a `Blob`, it's appended with the filename from `recordingFileName()`, so the extension matches the recorded format. After a successful post the store must be cleared of `answer` and `answer_audio` before loading the next question.
 
 Conventions & code style
 - File locations:
