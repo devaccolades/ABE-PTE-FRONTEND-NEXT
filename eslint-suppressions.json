@@ -1,0 +1,93 @@
+{
+  "src/components/hooks/useMediaPlayback.js": {
+    "react-hooks/refs": {
+      "count": 2
+    }
+  },
+  "src/components/hooks/useRecordingTimer.js": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/hooks/useSequentialTimer.js": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/questions/AudioSoftStart.jsx": {
+    "react-hooks/immutability": {
+      "count": 2
+    },
+    "react/no-unescaped-entities": {
+      "count": 2
+    }
+  },
+  "src/components/questions/AudioToMCQ.jsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/questions/DescribeImage.jsx": {
+    "react-hooks/immutability": {
+      "count": 1
+    }
+  },
+  "src/components/questions/FillBlanksDropdown.jsx": {
+    "react/no-unescaped-entities": {
+      "count": 2
+    }
+  },
+  "src/components/questions/FillBlanksTyped.jsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/questions/MicCheck.jsx": {
+    "react-hooks/immutability": {
+      "count": 2
+    }
+  },
+  "src/components/questions/MultipleChoiceMulti.jsx": {
+    "react/no-unescaped-entities": {
+      "count": 2
+    }
+  },
+  "src/components/questions/ReadAloud.jsx": {
+    "react-hooks/immutability": {
+      "count": 1
+    }
+  },
+  "src/components/questions/ReorderParagraphs.jsx": {
+    "react-hooks/purity": {
+      "count": 1
+    }
+  },
+  "src/components/questions/RetellLecture.jsx": {
+    "react-hooks/immutability": {
+      "count": 1
+    },
+    "react/no-unescaped-entities": {
+      "count": 2
+    }
+  },
+  "src/components/questions/SummarizeTheText.jsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/questions/SummerizeTheEssay.jsx": {
+    "react-hooks/immutability": {
+      "count": 1
+    }
+  },
+  "src/components/questions/WriteEssay.jsx": {
+    "react/no-unescaped-entities": {
+      "count": 2
+    }
+  },
+  "src/components/ui/PremiumPrepCountdown.jsx": {
+    "react/no-unescaped-entities": {
+      "count": 2
+    }
+  }
+}

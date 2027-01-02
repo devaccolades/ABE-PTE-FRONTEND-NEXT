@@ -1,0 +1,47 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  website:
+    name: Website checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    # Leads nowhere, so nothing built here can call the live backend.
+    env:
+      NEXT_PUBLIC_MOCKTEST_BASE_URL: http://127.0.0.1:9/mocktest/
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+          cache: npm
+
+      - run: npm ci
+
+      # Problems that were here before are listed in eslint-suppressions.json.
+      # Only new errors, or more than today's 15 warnings, fail this step.
+      - name: Lint
+        run: npm run lint -- --max-warnings 15 --pass-on-unpruned-suppressions
+
+      - name: Run the tests
+        run: npm test
+
+      - name: Build
+        run: npm run build

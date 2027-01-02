@@ -34,10 +34,16 @@ npm install
 npm run dev
 npm run build
 npm run lint
+npm test
 ```
 
-There are no automated tests here. Lint already reports existing problems, so
-compare the count before and after your change instead of expecting zero.
+Every pull request runs lint, `npm test` and the build
+(`.github/workflows/tests.yml`). `npm test` runs every `*.test.mjs` file; there
+are none yet.
+
+Older lint errors are listed in `eslint-suppressions.json`, so lint reports only
+new ones. After fixing an old one, run `npx eslint --prune-suppressions`. Do not
+add new problems to that file.
 
 Backend tests run from the backend repo with `python manage.py test`.
 
